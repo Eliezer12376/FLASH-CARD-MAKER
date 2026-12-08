@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flashcard Maker – Upload Reviewers, Get Flashcards</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<style>
+:root{--navy:#1f3b5c;--green:#1e8449;--red:#c0392b;--bg:#eef2f7;--line:#d5dce5;--muted:#5b6b7f}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:var(--bg);color:#1b2430}
+header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header h1{margin:0;font-size:20px;cursor:pointer}
+main{max-width:900px;margin:22px auto;padding:0 14px}
+.panel{background:#fff;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.07);padding:22px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:18px}
+button,select,input[type=text]{font-size:14px;padding:9px 13px;border-radius:8px;border:1px solid #b8c2cf;background:#fff;cursor:pointer}
+input[type=text]{cursor:text}
+.p{background:var(--navy);color:#fff;border:none}.g{background:var(--green);color:#fff;border:none}.r{background:var(--red);color:#fff;border:none}
+.drop{border:2px dashed #9fb0c4;border-radius:12px;padding:30px;text-align:center;color:var(--muted);cursor:pointer}
+.drop.on{background:#e3ecf7;border-color:var(--navy)}
+textarea{width:100%;min-height:140px;font-family:Consolas,monospace;font-size:13px;border:1px solid #b8c2cf;border-radius:8px;padding:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.deck{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0;gap:8px;flex-wrap:wrap}
+.deck b{font-size:16px}.small{font-size:13px;color:var(--muted)}
+.card{min-height:280px}
+.tag{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.q{font-size:20px;font-weight:600;margin:12px 0 16px;line-height:1.45;white-space:pre-wrap}
+.ch{display:block;width:100%;text-align:left;margin:6px 0;padding:11px 14px;font-size:16px}
+.ch.ok{background:#d4efdf;border-color:var(--green);font-weight:700}.ch.no{background:#f9d6d2;border-color:var(--red)}
+.ans{display:none;margin-top:16px;padding:14px;border-left:5px solid var(--green);background:#eefaf2;font-size:17px}
+.recall{width:100%;margin-top:4px}
+.nav{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:16px}
+.bar{height:8px;background:#dde4ec;border-radius:5px;overflow:hidden;margin:6px 0 12px}.bar div{height:100%;background:var(--green)}
+.hidden{display:none}
+details{margin-top:10px}summary{cursor:pointer;color:var(--navy);font-weight:600}
+pre{background:#f4f6f9;padding:10px;border-radius:8px;font-size:13px;white-space:pre-wrap}
+.warn{color:var(--red)}
+</style>
+</head>
+<body>
+<header><h1 onclick="show('home')">📚 Flashcard Maker</h1><span class="small" style="color:#cfe0f2">Upload a reviewer with an answer key → instant flashcards</span></header>
+<main>
+
+<!-- HOME -->
+<section id="home">
+  <div class="panel">
+    <h2>1. Upload a reviewer</h2>
+    <div class="drop" id="drop">Drag &amp; drop a <b>PDF, Word (.docx) or .txt</b> file here, or click to choose<br><span class="small">Your files stay on your device – nothing is sent to a server.</span></div>
+    <input type="file" id="file" accept=".pdf,.docx,.txt" class="hidden">
+    <details><summary>…or paste the questions as text</summary>
+      <textarea id="paste" placeholder="1. Question text a. choice b. choice* c. choice d. choice"></textarea>
+      <div class="row"><button class="p" onclick="fromPaste()">Make flashcards from text</button></div>
+    </details>
+    <div id="status" class="small" style="margin-top:10px"></div>
+    <details><summary>Supported answer-key formats</summary>
+<pre>1) Asterisk after the correct choice
+   1. A correct cutting angle on a drill is: a. 45⁰ b. 59⁰* c. 64⁰ d. 70⁰
+
+2) "Answer:" / "Ans:" line under each question
+   2. When using a drill press, the work should be held with:
+   a. gloves  b. the hand  c. a vise and a clamp  d. pliers
+   Answer: c
+
+3) Separate answer key at the end
+   ANSWER KEY
+   1. B   2. C   3. B ...
+
+4) Plain question / answer (no choices)
+   Q: What is knurling?
+   A: Rolling checkered depressions on a surface</pre>
+    </details>
+  </div>
+
+  <div class="panel">
+    <h2>2. Your decks</h2>
+    <div id="decks"></div>
+    <div class="row">
+      <button onclick="exportAll()">⬇ Back up all decks</button>
+      <button onclick="document.getElementById('imp').click()">⬆ Restore backup</button>
+      <input type="file" id="imp" accept=".json" class="hidden">
+    </div>
+  </div>
+</section>
+
+<!-- PREVIEW -->
+<section id="preview" class="hidden">
+  <div class="panel">
+    <h2>Check your new deck</h2>
+    <div class="row"><input type="text" id="deckName" style="flex:1" placeholder="Deck name"></div>
+    <p id="pvInfo" class="small"></p>
+    <div id="pvList" style="max-height:420px;overflow:auto"></div>
+    <div class="row"><button class="g" onclick="saveDeck()">Save deck</button><button onclick="show('home')">Cancel</button></div>
+  </div>
+</section>
+
+<!-- STUDY -->
+<section id="study" class="hidden">
+  <div class="panel">
+    <div class="row" style="margin-top:0">
+      <button onclick="show('home')">◀ Decks</button>
+      <select id="mode"><option value="recall">Recall first (hide choices)</option><option value="mcq">Show choices</option></select>
+      <button onclick="shuffleDeck()">🔀 Shuffle</button>
+      <button onclick="studyAgain()">Review "Again" only</button>
+      <button onclick="studyAll()">All cards</button>
+    </div>
+    <div class="small" id="stat" style="margin-top:12px"></div>
+    <div class="bar"><div id="barFill" style="width:0"></div></div>
+    <div class="card" id="card"></div>
+    <div class="nav">
+      <button onclick="go(-1)">◀ Prev</button>
+      <button class="p" onclick="reveal()">Show answer (Space)</button>
+      <button class="r" onclick="mark(0)">Again (1)</button>
+      <button class="g" onclick="mark(1)">Got it (2)</button>
+      <button onclick="go(1)">Next ▶</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------- storage ---------- */
+const KEY = "fcmaker_decks_v1";
+let decks = JSON.parse(localStorage.getItem(KEY) || "[]");
+const saveAll = () => localStorage.setItem(KEY, JSON.stringify(decks));
+const esc = s => String(s).replace(/[&<>"]/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+function show(id){ ["home","preview","study"].forEach(s => document.getElementById(s).classList.toggle("hidden", s !== id)); if(id==="home") listDecks(); window.scrollTo(0,0); }
+
+/* ---------- file reading ---------- */
+const drop = document.getElementById("drop"), fileIn = document.getElementById("file"), statusEl = document.getElementById("status");
+drop.onclick = () => fileIn.click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
+drop.ondragleave = () => drop.classList.remove("on");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); };
+fileIn.onchange = () => { if (fileIn.files[0]) handleFile(fileIn.files[0]); fileIn.value = ""; };
+
+async function handleFile(f){
+  statusEl.textContent = "Reading " + f.name + " …";
+  try{
+    let text = "";
+    const ext = f.name.split(".").pop().toLowerCase();
+    if (ext === "pdf"){
+      if(!window.pdfjsLib) throw new Error("PDF reader didn't load (needs internet).");
+      const pdf = await pdfjsLib.getDocument({data: await f.arrayBuffer()}).promise;
+      for (let p = 1; p <= pdf.numPages; p++){
+        const tc = await (await pdf.getPage(p)).getTextContent();
+        let line = "", lastY = null, out = [];
+        tc.items.forEach(it => { const y = it.transform[5]; if (lastY !== null && Math.abs(y-lastY) > 4){ out.push(line); line = ""; } line += it.str + (it.hasEOL ? "" : ""); lastY = y; });
+        out.push(line);
+        text += out.join("\n") + "\n\n";
+        statusEl.textContent = `Reading page ${p} of ${pdf.numPages} …`;
+      }
+    } else if (ext === "docx"){
+      if(!window.mammoth) throw new Error("Word reader didn't load (needs internet).");
+      text = (await mammoth.extractRawText({arrayBuffer: await f.arrayBuffer()})).value;
+    } else text = await f.text();
+    buildPreview(text, f.name.replace(/\.[^.]+$/, ""));
+  }catch(err){ statusEl.innerHTML = '<span class="warn">Could not read file: ' + esc(err.message) + '</span>'; }
+}
+function fromPaste(){ const t = document.getElementById("paste").value; if (t.trim()) buildPreview(t, "Pasted deck"); }
+
+/* ---------- parser ---------- */
+function parse(raw){
+  let text = raw.replace(/\r/g,"").replace(/[ \t]+/g," ");
+  // pull out a separate answer key section
+  const keyMap = {};
+  const km = text.match(/\n\s*(answer\s*key|answers|key to correction)\s*:?\s*\n([\s\S]*)$/i);
+  if (km){
+    const re = /(\d+)\s*[\.\)\-:]\s*([a-eA-E])\b/g; let m, n = 0;
+    while ((m = re.exec(km[2]))) { keyMap[+m[1]] = m[2].toLowerCase(); n++; }
+    if (n >= 3) text = text.slice(0, km.index);
+  }
+  const cards = [];
+  // Q:/A: style
+  const qa = [...text.matchAll(/(?:^|\n)\s*Q\s*[:.]\s*([\s\S]+?)\n\s*A\s*[:.]\s*([\s\S]+?)(?=\n\s*Q\s*[:.]|$)/gi)];
+  if (qa.length >= 2 && !/\n\s*\d+\s*[\.\)]/.test(text.slice(0,300))){
+    qa.forEach(m => cards.push({q:m[1].trim(), c:[], a:[m[2].trim()]}));
+    return cards;
+  }
+  // numbered MCQ – split at question numbers
+  // split at blank lines / page breaks, then at question numbers; unnumbered blocks are kept too
+  const parts = [];
+  text.split(/\n\s*\n/).forEach(b => {
+    const flat = " " + b.replace(/\n+/g," ") + " ";
+    flat.split(/\s(?=\d{1,4}\s?[\.\)]\s?\D)/).forEach(p => { if (p.trim()) parts.push(p.trim()); });
+  });
+  let auto = 0;
+  parts.forEach(chunk => {
+    const m = chunk.match(/^(\d{1,4})\s?[\.\)]\s?([\s\S]+)$/);
+    const num = m ? +m[1] : "u" + (++auto); let body = (m ? m[2] : chunk).trim();
+    if (!m && !/(^|\s)[aA]\s?[\.\)]\s?\S/.test(body) && !/\s(answer|ans)\s*[:.]/i.test(body)) return;
+    let ansLine = null;
+    const al = body.match(/\s(?:answer|ans|correct answer)\s*[:.\-]\s*([a-eA-E])\b[\s\S]*$/i);
+    if (al){ ansLine = al[1].toLowerCase(); body = body.slice(0, al.index); }
+    const firstA = body.search(/(^|\s)[aA]\s?[\.\)]\s?(?=\S)/);
+    if (firstA < 0){ if (body.length > 8) cards.push({n:num, q:body, c:[], a:[]}); return; }
+    const stem = body.slice(0, firstA).trim();
+    const choices = body.slice(firstA).trim().split(/\s(?=[a-eA-E]\s?[\.\)]\s?\S)/).map(s => s.trim()).filter(Boolean);
+    const clean = [], ans = [];
+    choices.forEach(c => { const star = /\*/.test(c); const cc = c.replace(/\*/g,"").trim(); clean.push(cc); if (star) ans.push(cc); });
+    const letter = ansLine || keyMap[num];
+    if (!ans.length && letter){ const hit = clean.find(c => c.toLowerCase().startsWith(letter)); if (hit) ans.push(hit); }
+    cards.push({n:num, q:stem, c:clean, a:ans});
+  });
+  return cards.filter(c => c.q && (c.c.length >= 2 || c.a.length));
+}
+
+/* ---------- preview & save ---------- */
+let pending = [];
+function buildPreview(text, name){
+  pending = parse(text);
+  if (!pending.length){ statusEl.innerHTML = '<span class="warn">No questions found. Check the supported formats below, or the file may be a scanned image with no text.</span>'; return; }
+  statusEl.textContent = "";
+  document.getElementById("deckName").value = name;
+  const noKey = pending.filter(c => !c.a.length).length;
+  document.getElementById("pvInfo").innerHTML = `<b>${pending.length}</b> cards found.` + (noKey ? ` <span class="warn">${noKey} have no answer detected (they'll show "no answer marked").</span>` : " All have answers.");
+  document.getElementById("pvList").innerHTML = pending.map((c,i) =>
+    `<div class="deck" style="display:block"><b>${i+1}.</b> ${esc(c.q)}<div class="small">${c.c.map(x => c.a.includes(x) ? "<b style='color:#1e8449'>✓ "+esc(x)+"</b>" : esc(x)).join(" &nbsp;|&nbsp; ")}${!c.c.length && c.a.length ? "<b style='color:#1e8449'>✓ "+esc(c.a[0])+"</b>" : ""}${!c.a.length ? " <span class='warn'>(no answer)</span>" : ""}</div></div>`).join("");
+  show("preview");
+}
+function saveDeck(){
+  decks.push({id: Date.now(), name: document.getElementById("deckName").value.trim() || "Untitled deck", cards: pending, prog: {}});
+  saveAll(); show("home");
+}
+function listDecks(){
+  const el = document.getElementById("decks");
+  if (!decks.length){ el.innerHTML = '<p class="small">No decks yet – upload a file above.</p>'; return; }
+  el.innerHTML = decks.map((d,i) => {
+    const got = Object.values(d.prog).filter(v => v === 1).length;
+    return `<div class="deck"><div><b>${esc(d.name)}</b><div class="small">${d.cards.length} cards · ${got} mastered</div></div>
+    <div class="row" style="margin:0"><button class="p" onclick="openDeck(${i})">Study</button><button onclick="renameDeck(${i})">Rename</button><button onclick="downloadDeck(${i})">Export</button><button class="r" onclick="delDeck(${i})">Delete</button></div></div>`;
+  }).join("");
+}
+function renameDeck(i){ const n = prompt("New name:", decks[i].name); if (n){ decks[i].name = n; saveAll(); listDecks(); } }
+function delDeck(i){ if (confirm("Delete \"" + decks[i].name + "\"?")){ decks.splice(i,1); saveAll(); listDecks(); } }
+function dl(obj, name){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], {type:"application/json"})); a.download = name; a.click(); }
+function downloadDeck(i){ dl([decks[i]], decks[i].name + ".json"); }
+function exportAll(){ dl(decks, "flashcard-decks-backup.json"); }
+document.getElementById("imp").onchange = async e => {
+  try{ const arr = JSON.parse(await e.target.files[0].text()); arr.forEach(d => { d.id = Date.now() + Math.random(); decks.push(d); }); saveAll(); listDecks(); }
+  catch{ alert("That isn't a valid backup file."); }
+  e.target.value = "";
+};
+
+/* ---------- study ---------- */
+let D = null, order = [], idx = 0;
+function openDeck(i){ D = decks[i]; studyAll(); show("study"); }
+function studyAll(){ order = D.cards.map((_,k) => k); idx = 0; render(); }
+function studyAgain(){ const o = D.cards.map((_,k) => k).filter(k => D.prog[k] === 0); if (!o.length){ alert('No "Again" cards yet.'); return; } order = o; idx = 0; render(); }
+function shuffleDeck(){ for (let k = order.length-1; k > 0; k--){ const j = Math.floor(Math.random()*(k+1)); [order[k],order[j]] = [order[j],order[k]]; } idx = 0; render(); }
+document.getElementById("mode").onchange = render;
+function render(){
+  const c = D.cards[order[idx]], mode = document.getElementById("mode").value;
+  let h = `<div class="tag">${esc(D.name)} · Card ${idx+1} of ${order.length}</div><div class="q">${esc(c.q)}</div>`;
+  if (c.c.length){
+    h += mode === "recall"
+      ? `<input type="text" class="recall" placeholder="Think or type your answer, then press Show answer"><div id="chs" class="hidden">${c.c.map(x => `<button class="ch">${esc(x)}</button>`).join("")}</div>`
+      : `<div id="chs">${c.c.map((x,k) => `<button class="ch" onclick="pick(${k},this)">${esc(x)}</button>`).join("")}</div>`;
+  }
+  h += `<div class="ans" id="ans"><b>Answer:</b> ${c.a.length ? c.a.map(esc).join(" / ") : "(no answer marked in source)"}</div>`;
+  document.getElementById("card").innerHTML = h;
+  const got = Object.values(D.prog).filter(v => v === 1).length, again = Object.values(D.prog).filter(v => v === 0).length;
+  document.getElementById("stat").textContent = `Got it: ${got} · Again: ${again} · Total: ${D.cards.length}`;
+  document.getElementById("barFill").style.width = (got / D.cards.length * 100) + "%";
+}
+function pick(k, b){ const c = D.cards[order[idx]]; b.classList.add(c.a.includes(c.c[k]) ? "ok" : "no"); reveal(); }
+function reveal(){
+  const c = D.cards[order[idx]];
+  document.getElementById("ans").style.display = "block";
+  const chs = document.getElementById("chs");
+  if (chs){ chs.classList.remove("hidden"); chs.querySelectorAll(".ch").forEach((b,k) => { if (c.a.includes(c.c[k])) b.classList.add("ok"); }); }
+}
+function mark(v){ D.prog[order[idx]] = v; saveAll(); go(1); }
+function go(d){ idx = (idx + d + order.length) % order.length; render(); }
+document.addEventListener("keydown", e => {
+  if (document.getElementById("study").classList.contains("hidden") || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.code === "Space"){ e.preventDefault(); reveal(); }
+  if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1);
+  if (e.key === "1") mark(0); if (e.key === "2") mark(1);
+});
+listDecks();
+</script>
+</body>
+</html>
